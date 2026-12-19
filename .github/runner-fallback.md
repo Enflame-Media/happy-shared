@@ -18,6 +18,8 @@ Use a controller outside the job VM. A permanently online runner with the Blacks
 
 1. On the controller, install Node.js 24.2+ and GitHub CLI. Give `gh` **Actions read** access to this repository. Use a trusted copy of `runner-fallback.mjs` from main and keep controller credentials outside job VMs.
 2. Provide a local executable that launches one fresh repository-scoped Linux x64 runner. It receives one comma-separated argument for the runner's custom `--labels`, either `magic-agent-fallback,blacksmith-8vcpu-ubuntu-2604` or `magic-agent-fallback`. Preserve the default `self-hosted`, `linux`, and `x64` labels. The executable receives only `PATH` in its environment. Use a compatible Ubuntu 26.04 image with the tools and resources of the primary runner.
+   - The launcher has no inherited `HOME`, `GH_TOKEN` or controller login. Configure a trusted registration service outside the VM. For example, the launcher can request a one-job configuration through a local socket at `/run/magic-agent/registration.sock` accessible only to the launcher account.
+   - Limit that service to this repository and the two label sets above. Keep the GitHub App key and installation token on the registration service. Pass only the short-lived runner configuration to the fresh VM through a protected bootstrap channel. Do not log the configuration or give the VM access to the socket. Fail the launch if registration is unavailable.
 3. Keep the launcher in the foreground until the job ends. Destroy the VM after one job and retire idle instances if Blacksmith wins the race. Isolate each job from the host, private networks and other jobs, including pull request and release workloads. See [GitHub's guidance on secure runner use](https://docs.github.com/en/actions/reference/security/secure-use).
 4. Run one long-lived controller under a service supervisor. Replace any previous cron entry. Use a host with capacity for four isolated job VMs. The lock below prevents duplicate controllers while the controller itself can launch up to four runners concurrently.
 
@@ -28,3 +30,7 @@ flock -n /run/magic-agent/standby.lock node /opt/magic-agent/runner-fallback.mjs
 The controller waits 30 seconds between scans and starts at most one new runner per scan. The two-minute grace period starts when the controller first observes a queued Blacksmith job attempt. Approval waits do not count. The timer resets when the attempt leaves the queue, a scan fails, or the controller restarts. A waiting CI gate can occupy one slot while other runners finish the validation it needs.
 
 Omit the launcher argument for a continuous dry run. The controller prints eligible labels and launches nothing. Stop it with Ctrl+C. Monitor stderr for failed scans and launcher errors. The controller keeps polling after errors.
+
+## Check changes
+
+Run `node --test .github/scripts/runner-fallback.test.mjs` with Node.js 24.2 or later. The Runner fallback tests workflow runs the same tests for changes to the controller, its tests or runner selection. The tests use a simulated queue and launch no runners.
